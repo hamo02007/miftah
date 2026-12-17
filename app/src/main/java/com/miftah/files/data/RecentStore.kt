@@ -23,6 +23,21 @@ class RecentStore(ctx: Context) {
     @Synchronized fun mark(k: String) {
         map[k] = System.currentTimeMillis()
         if (map.size > 400) map.entries.sortedBy { it.value }.take(map.size - 400).map { it.key }.forEach { map.remove(it) }
+        persist()
+    }
+
+    /** لما الملف يتنقل أو يتغير اسمه، تاريخ فتحه يفضل معاه */
+    @Synchronized fun move(from: String, to: String) {
+        val v = map.remove(from) ?: return
+        map[to] = v
+        persist()
+    }
+
+    @Synchronized fun remove(k: String) {
+        if (map.remove(k) != null) persist()
+    }
+
+    private fun persist() {
         val o = JSONObject()
         map.forEach { (a, b) -> o.put(a, b) }
         prefs.edit().putString("m", o.toString()).apply()

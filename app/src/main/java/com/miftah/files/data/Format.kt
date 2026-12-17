@@ -19,5 +19,5 @@ object Fmt {
     }
 
     fun date(ms: Long): String = if (ms <= 0) "—" else synchronized(this) { date.format(Date(ms)) }
-    fun count(n: Int): String = synchronized(this) { num.format(n) }
+    fun count(n: Int): String = synchronized(this) { num.format(n.toLong()) }
 }

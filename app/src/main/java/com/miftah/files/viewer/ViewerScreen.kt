@@ -15,7 +15,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Launch
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Notes
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,7 +55,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
-fun ViewerScreen(source: DocSource, onBack: () -> Unit, onOpenNested: (DocSource) -> Unit) {
+fun ViewerScreen(source: DocSource, onBack: () -> Unit, onOpenNested: (DocSource) -> Unit, onMore: () -> Unit) {
     val ctx = LocalContext.current
     var mode by remember(source.key) { mutableIntStateOf(0) }
     var showInfo by remember { mutableStateOf(false) }
@@ -59,15 +66,18 @@ fun ViewerScreen(source: DocSource, onBack: () -> Unit, onOpenNested: (DocSource
         NavBar(source.name, onBack) {
             GlassIconButton(Icons.Rounded.Info, "معلومات", { showInfo = true })
             GlassIconButton(Icons.Rounded.Share, "مشاركة", { Actions.share(ctx, source) })
-            GlassIconButton(Icons.Rounded.OpenInNew, "فتح بتطبيق آخر", { Actions.openWith(ctx, source) })
+            GlassIconButton(Icons.Rounded.MoreVert, "المزيد", onMore)
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val k = kind
-            if (k == null) Loading()
-            else when (mode) {
-                0 -> SmartView(k, source, onOpenNested) { mode = it }
-                1 -> TextViewer(source)
-                else -> HexViewer(source)
+            if (k == null) {
+                Loading()
+            } else {
+                when (mode) {
+                    0 -> SmartView(k, source, onOpenNested) { mode = it }
+                    1 -> TextViewer(source)
+                    else -> HexViewer(source)
+                }
             }
         }
         Segmented(
@@ -105,21 +115,24 @@ private fun SmartView(kind: ViewerKind, s: DocSource, onOpenNested: (DocSource) 
 private fun BinaryCard(s: DocSource, setMode: (Int) -> Unit) {
     val ctx = LocalContext.current
     var strings by remember { mutableStateOf(false) }
-    if (strings) { DocumentViewer(s, ViewerKind.LEGACY_OFFICE); return }
+    if (strings) {
+        DocumentViewer(s, ViewerKind.LEGACY_OFFICE)
+        return
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Notice(
-            "ملف ${if (s.ext.isEmpty()) "بدون امتداد" else "." + s.ext.uppercase()}",
+            "ملف " + (if (s.ext.isEmpty()) "بدون امتداد" else "." + s.ext.uppercase()),
             "مفيش عارض مخصص للنوع ده، بس تقدر تشوفه كنص أو بالعرض السداسي، أو تستخرج النصوص اللي جواه، أو تفتحه بتطبيق متخصص.",
-            Icons.Rounded.InsertDriveFile
+            Icons.Rounded.Description
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GhostButton("استخراج النصوص", Icons.Rounded.TextFields) { strings = true }
-                    GhostButton("كنص", Icons.Rounded.Article) { setMode(1) }
+                    GhostButton("كنص", Icons.Rounded.Notes) { setMode(1) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GhostButton("سداسي", Icons.Rounded.DataObject) { setMode(2) }
-                    GhostButton("تطبيق آخر", Icons.Rounded.OpenInNew) { Actions.openWith(ctx, s) }
+                    GhostButton("سداسي", Icons.Rounded.Memory) { setMode(2) }
+                    GhostButton("تطبيق آخر", Icons.Rounded.Launch) { Actions.openWith(ctx, s) }
                 }
             }
         }
@@ -128,7 +141,8 @@ private fun BinaryCard(s: DocSource, setMode: (Int) -> Unit) {
 
 @Composable
 private fun InfoDialog(s: DocSource, kind: ViewerKind?, onDismiss: () -> Unit) {
-    val file = s.path?.let { File(it) }
+    val file: File? = s.path?.let { File(it) }
+    val size: Long = if (s.size >= 0) s.size else (file?.length() ?: -1L)
     Dialog(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(26.dp), strong = true).padding(20.dp)) {
             Text("معلومات الملف", style = Ty.heading)
@@ -136,14 +150,16 @@ private fun InfoDialog(s: DocSource, kind: ViewerKind?, onDismiss: () -> Unit) {
             InfoRow("الاسم", s.name)
             InfoRow("النوع", kind?.label ?: "—")
             InfoRow("الامتداد", if (s.ext.isEmpty()) "—" else "." + s.ext)
-            InfoRow("الحجم", Fmt.size(if (s.size >= 0) s.size else file?.length() ?: -1L))
+            InfoRow("الحجم", Fmt.size(size))
             InfoRow("MIME", Actions.mime(s))
             if (file != null) {
                 InfoRow("آخر تعديل", Fmt.date(file.lastModified()))
                 InfoRow("المسار", file.absolutePath)
-            } else InfoRow("المصدر", "ملف مُشارك من تطبيق آخر")
+            } else {
+                InfoRow("المصدر", "ملف مُشارك من تطبيق آخر")
+            }
             Spacer(Modifier.height(10.dp))
-            GhostButton("تمام", null, onDismiss)
+            GhostButton("تمام", null, onClick = onDismiss)
         }
     }
 }

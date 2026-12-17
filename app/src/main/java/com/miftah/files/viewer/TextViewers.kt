@@ -1,5 +1,6 @@
 package com.miftah.files.viewer
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -65,11 +66,13 @@ import org.json.JSONObject
 @Composable
 fun ErrorBox(e: Throwable?) {
     Box(Modifier.fillMaxSize().padding(16.dp)) {
-        Notice("تعذّر عرض الملف بالطريقة دي", (e?.message ?: "خطأ غير معروف") + "\nجرّب «كنص» أو «سداسي» تحت، أو افتحه بتطبيق آخر.", Icons.Rounded.ErrorOutline)
+        Notice(
+            "تعذّر عرض الملف بالطريقة دي",
+            (e?.message ?: "خطأ غير معروف") + "\nجرّب «كنص» أو «سداسي» تحت، أو افتحه بتطبيق آخر.",
+            Icons.Rounded.ErrorOutline
+        )
     }
 }
-
-/* ======================= النصوص ======================= */
 
 class TextDoc(val lines: List<String>, val charset: String, val truncated: Boolean)
 
@@ -77,12 +80,16 @@ private const val TEXT_LIMIT = 8 * 1024 * 1024
 
 private fun splitLines(t: String): List<String> {
     val out = ArrayList<String>()
-    var start = 0; val n = t.length
+    var start = 0
+    val n = t.length
     while (start <= n) {
         var end = t.indexOf('\n', start)
         if (end < 0) end = n
         var line = t.substring(start, end).trimEnd('\r')
-        while (line.length > 3000) { out.add(line.substring(0, 3000)); line = line.substring(3000) }
+        while (line.length > 3000) {
+            out.add(line.substring(0, 3000))
+            line = line.substring(3000)
+        }
         out.add(line)
         start = end + 1
     }
@@ -96,7 +103,9 @@ private fun prettyJson(t: String): String = try {
         s.startsWith("[") -> JSONArray(s).toString(2).replace("\\/", "/")
         else -> t
     }
-} catch (_: Throwable) { t }
+} catch (_: Throwable) {
+    t
+}
 
 @Composable
 fun TextViewer(source: DocSource, json: Boolean = false) {
@@ -122,32 +131,30 @@ fun TextViewer(source: DocSource, json: Boolean = false) {
             item { GlassChip("A−") { size = (size - 1f).coerceAtLeast(10f) } }
             item { GlassChip("A+") { size = (size + 1f).coerceAtMost(30f) } }
             item { GlassChip(if (mono) "خط عادي" else "خط ثابت") { mono = !mono } }
-            items(TextCodec.choices, key = { it.first }) { (cs, label) ->
-                GlassChip(label, doc?.getOrNull()?.charset == cs) { forced = cs }
+            items(TextCodec.choices, key = { it.first }) { c ->
+                GlassChip(c.second, doc?.getOrNull()?.charset == c.first) { forced = c.first }
             }
         }
         val d = doc
-        when {
-            d == null -> Loading()
-            d.isFailure -> ErrorBox(d.exceptionOrNull())
-            else -> {
-                val t = d.getOrThrow()
-                val style = remember(size, mono) {
-                    TextStyle(
-                        color = Lux.Cream, fontFamily = if (mono) Fonts.mono else Fonts.body,
-                        fontSize = size.sp, lineHeight = (size * 1.6f).sp, textDirection = TextDirection.Content
-                    )
-                }
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp)) {
-                    if (t.truncated) item { Text("⚠️ الملف كبير — معروض أول 8 م.ب منه", style = Ty.gold, modifier = Modifier.padding(bottom = 8.dp)) }
-                    items(t.lines.size) { i -> Text(t.lines[i], style = style) }
-                }
+        if (d == null) {
+            Loading()
+        } else if (d.isFailure) {
+            ErrorBox(d.exceptionOrNull())
+        } else {
+            val t = d.getOrThrow()
+            val style = remember(size, mono) {
+                TextStyle(
+                    color = Lux.Cream, fontFamily = if (mono) Fonts.mono else Fonts.body,
+                    fontSize = size.sp, lineHeight = (size * 1.6f).sp, textDirection = TextDirection.Content
+                )
+            }
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp)) {
+                if (t.truncated) item { Text("⚠️ الملف كبير — معروض أول 8 م.ب منه", style = Ty.gold, modifier = Modifier.padding(bottom = 8.dp)) }
+                items(t.lines.size) { i -> Text(t.lines[i], style = style) }
             }
         }
     }
 }
-
-/* ======================= السداسي Hex ======================= */
 
 private val HEX = "0123456789ABCDEF".toCharArray()
 
@@ -158,7 +165,12 @@ private fun hexRow(b: ByteArray, row: Int): String {
     sb.append("  ")
     for (i in 0 until 16) {
         val k = off + i
-        if (k < b.size) { val v = b[k].toInt() and 0xFF; sb.append(HEX[v shr 4]).append(HEX[v and 0xF]).append(' ') } else sb.append("   ")
+        if (k < b.size) {
+            val v = b[k].toInt() and 0xFF
+            sb.append(HEX[v shr 4]).append(HEX[v and 0xF]).append(' ')
+        } else {
+            sb.append("   ")
+        }
         if (i == 7) sb.append(' ')
     }
     sb.append(' ')
@@ -179,20 +191,23 @@ fun HexViewer(source: DocSource) {
         value = withContext(Dispatchers.IO) { runCatching { ctx.readHead(source, limit) }.getOrNull() }
     }
     val b = bytes
-    if (b == null) { Loading(); return }
+    if (b == null) {
+        Loading()
+        return
+    }
+    val hs: ScrollState = rememberScrollState()
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         val rows = (b.size + 15) / 16
-        val hs = rememberScrollState()
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp)) {
-            items(rows) { r -> Text(hexRow(b, r), style = Ty.mono, maxLines = 1, softWrap = false, modifier = Modifier.horizontalScroll(hs)) }
+            items(rows) { r ->
+                Text(hexRow(b, r), style = Ty.mono, maxLines = 1, softWrap = false, modifier = Modifier.horizontalScroll(hs))
+            }
             if (b.size >= limit) item {
                 Box(Modifier.padding(12.dp)) { GlassChip("تحميل المزيد (+512 ك.ب)") { limit += 512 * 1024 } }
             }
         }
     }
 }
-
-/* ======================= المستندات (Word / PowerPoint / ODF / EPUB / RTF / القديمة) ======================= */
 
 @Composable
 fun DocumentViewer(source: DocSource, kind: ViewerKind) {
@@ -202,41 +217,46 @@ fun DocumentViewer(source: DocSource, kind: ViewerKind) {
         value = withContext(Dispatchers.IO) { runCatching { Office.load(ctx, source, kind) } }
     }
     val r = res
-    when {
-        r == null -> Loading("جارٍ قراءة المستند…")
-        r.isFailure -> ErrorBox(r.exceptionOrNull())
-        else -> {
-            val blocks = r.getOrThrow()
-            val body = remember(size) {
-                TextStyle(color = Lux.Cream, fontFamily = Fonts.body, fontSize = size.sp, lineHeight = (size * 1.75f).sp, textDirection = TextDirection.Content)
-            }
-            val head = remember(size) { Ty.heading.copy(fontSize = (size + 5).sp, lineHeight = (size * 2f).sp) }
-            Column(Modifier.fillMaxSize()) {
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GlassChip("A−") { size = (size - 1f).coerceAtLeast(11f) }
-                    GlassChip("A+") { size = (size + 1f).coerceAtMost(32f) }
-                    Text("${blocks.size} فقرة", style = Ty.caption, modifier = Modifier.padding(top = 8.dp))
-                }
-                LazyColumn(
-                    Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 32.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (blocks.isEmpty()) item { Notice("المستند فاضي", "مفيش نصوص قابلة للعرض.") }
-                    items(blocks.size) { i ->
-                        val b = blocks[i]
-                        when (b.kind) {
-                            1 -> Text(b.text, style = head, modifier = Modifier.padding(top = 8.dp))
-                            2 -> Text(
-                                b.text, style = body.copy(fontSize = (size - 2).sp),
-                                modifier = Modifier.fillMaxWidth().glass(RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
-                            3 -> Text(
-                                b.text, style = Ty.gold,
-                                modifier = Modifier.padding(top = 14.dp).background(Color(0x22D4AF37), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                            else -> if (b.text.isEmpty()) Spacer(Modifier.height(4.dp)) else Text(b.text, style = body)
-                        }
+    if (r == null) {
+        Loading("جارٍ قراءة المستند…")
+        return
+    }
+    if (r.isFailure) {
+        ErrorBox(r.exceptionOrNull())
+        return
+    }
+    val blocks = r.getOrThrow()
+    val body = remember(size) {
+        TextStyle(color = Lux.Cream, fontFamily = Fonts.body, fontSize = size.sp, lineHeight = (size * 1.75f).sp, textDirection = TextDirection.Content)
+    }
+    val head = remember(size) { Ty.heading.copy(fontSize = (size + 5).sp, lineHeight = (size * 2f).sp) }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GlassChip("A−") { size = (size - 1f).coerceAtLeast(11f) }
+            GlassChip("A+") { size = (size + 1f).coerceAtMost(32f) }
+            Text("${blocks.size} فقرة", style = Ty.caption, modifier = Modifier.padding(top = 8.dp))
+        }
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (blocks.isEmpty()) item { Notice("المستند فاضي", "مفيش نصوص قابلة للعرض.") }
+            items(blocks.size) { i ->
+                val blk = blocks[i]
+                when (blk.kind) {
+                    1 -> Text(blk.text, style = head, modifier = Modifier.padding(top = 8.dp))
+                    2 -> Text(
+                        blk.text, style = body.copy(fontSize = (size - 2).sp),
+                        modifier = Modifier.fillMaxWidth().glass(RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                    3 -> Text(
+                        blk.text, style = Ty.gold,
+                        modifier = Modifier.padding(top = 14.dp).background(Color(0x22D4AF37), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                    else -> {
+                        if (blk.text.isEmpty()) Spacer(Modifier.height(4.dp)) else Text(blk.text, style = body)
                     }
                 }
             }
@@ -244,23 +264,21 @@ fun DocumentViewer(source: DocSource, kind: ViewerKind) {
     }
 }
 
-/* ======================= الجداول ======================= */
-
 @Composable
 fun TableView(rows: List<List<String>>) {
     val h = rememberScrollState()
     val cols = remember(rows) { (rows.maxOfOrNull { it.size } ?: 0).coerceAtMost(80) }
     val cell = remember { TextStyle(color = Lux.Cream, fontFamily = Fonts.body, fontSize = 13.sp, textDirection = TextDirection.Content) }
     val headCell = remember { cell.copy(color = Lux.Gold, fontWeight = FontWeight.Bold) }
-    if (rows.isEmpty()) { Box(Modifier.padding(16.dp)) { Notice("الجدول فاضي") }; return }
+    if (rows.isEmpty()) {
+        Box(Modifier.padding(16.dp)) { Notice("الجدول فاضي") }
+        return
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 32.dp)) {
         items(rows.size) { r ->
             val row = rows[r]
             Row(Modifier.horizontalScroll(h)) {
-                Text(
-                    "${r + 1}", style = Ty.caption, maxLines = 1,
-                    modifier = Modifier.width(44.dp).border(0.5.dp, Lux.Line).padding(6.dp)
-                )
+                Text("${r + 1}", style = Ty.caption, maxLines = 1, modifier = Modifier.width(44.dp).border(0.5.dp, Lux.Line).padding(6.dp))
                 for (c in 0 until cols) {
                     Text(
                         row.getOrElse(c) { "" }, style = if (r == 0) headCell else cell, maxLines = 3, overflow = TextOverflow.Ellipsis,
@@ -281,11 +299,7 @@ fun CsvViewer(source: DocSource) {
         }
     }
     val r = res
-    when {
-        r == null -> Loading()
-        r.isFailure -> ErrorBox(r.exceptionOrNull())
-        else -> TableView(r.getOrThrow())
-    }
+    if (r == null) Loading() else if (r.isFailure) ErrorBox(r.exceptionOrNull()) else TableView(r.getOrThrow())
 }
 
 @Composable
@@ -296,19 +310,25 @@ fun XlsxViewer(source: DocSource) {
         value = withContext(Dispatchers.IO) { runCatching { ctx.openStream(source).use { Office.xlsx(it) } } }
     }
     val r = res
-    when {
-        r == null -> Loading("جارٍ قراءة الجدول…")
-        r.isFailure -> ErrorBox(r.exceptionOrNull())
-        else -> {
-            val sheets = r.getOrThrow()
-            if (sheets.isEmpty()) { ErrorBox(IllegalStateException("مفيش أوراق في الملف")); return }
-            Column(Modifier.fillMaxSize()) {
-                if (sheets.size > 1) LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(sheets.size) { i -> GlassChip(sheets[i].name, i == sel) { sel = i } }
-                }
-                Spacer(Modifier.width(4.dp))
-                TableView(sheets[sel.coerceIn(0, sheets.size - 1)].rows)
+    if (r == null) {
+        Loading("جارٍ قراءة الجدول…")
+        return
+    }
+    if (r.isFailure) {
+        ErrorBox(r.exceptionOrNull())
+        return
+    }
+    val sheets = r.getOrThrow()
+    if (sheets.isEmpty()) {
+        ErrorBox(IllegalStateException("مفيش أوراق في الملف"))
+        return
+    }
+    Column(Modifier.fillMaxSize()) {
+        if (sheets.size > 1) {
+            LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(sheets.size) { i -> GlassChip(sheets[i].name, i == sel) { sel = i } }
             }
         }
+        TableView(sheets[sel.coerceIn(0, sheets.size - 1)].rows)
     }
 }

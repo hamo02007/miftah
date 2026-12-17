@@ -1,5 +1,6 @@
 package com.miftah.files.viewer
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
@@ -70,16 +71,19 @@ import com.miftah.files.data.TextCodec
 import com.miftah.files.data.readHead
 import com.miftah.files.ui.IconTile
 import com.miftah.files.ui.Loading
+import com.miftah.files.ui.Lux
 import com.miftah.files.ui.Ty
 import com.miftah.files.ui.glass
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExecutorCoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /* ======================= الصور ======================= */
 
-private fun decodeImage(ctx: android.content.Context, s: DocSource): Drawable {
+private fun decodeImage(ctx: Context, s: DocSource): Drawable {
     val max = 2560
     if (Build.VERSION.SDK_INT >= 28) {
         val src = ImageDecoder.createSource(ctx.contentResolver, s.uri)
@@ -89,13 +93,15 @@ private fun decodeImage(ctx: android.content.Context, s: DocSource): Drawable {
             if (k > 1) decoder.setTargetSampleSize(k)
         }
     }
-    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    val o = BitmapFactory.Options()
+    o.inJustDecodeBounds = true
     ctx.contentResolver.openInputStream(s.uri)?.use { BitmapFactory.decodeStream(it, null, o) }
     var k = 1
     while (o.outWidth / k > max || o.outHeight / k > max) k *= 2
-    val o2 = BitmapFactory.Options().apply { inSampleSize = k }
-    val bmp = ctx.contentResolver.openInputStream(s.uri)?.use { BitmapFactory.decodeStream(it, null, o2) }
-        ?: error("صيغة الصورة غير مدعومة")
+    val o2 = BitmapFactory.Options()
+    o2.inSampleSize = k
+    val bmp: Bitmap = ctx.contentResolver.openInputStream(s.uri)?.use { BitmapFactory.decodeStream(it, null, o2) }
+        ?: throw IllegalStateException("صيغة الصورة غير مدعومة")
     return BitmapDrawable(ctx.resources, bmp)
 }
 
@@ -108,54 +114,72 @@ fun ImageViewer(source: DocSource) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     val r = res
-    when {
-        r == null -> Loading()
-        r.isFailure -> ErrorBox(r.exceptionOrNull())
-        else -> Box(Modifier.fillMaxSize()) {
-            val d = r.getOrThrow()
-            AndroidView(
-                factory = { ImageView(it).apply { scaleType = ImageView.ScaleType.FIT_CENTER } },
-                update = { iv ->
-                    if (iv.drawable !== d) {
-                        iv.setImageDrawable(d)
-                        if (Build.VERSION.SDK_INT >= 28 && d is AnimatedImageDrawable) d.start()
-                    }
-                },
-                modifier = Modifier.fillMaxSize().graphicsLayer {
-                    scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y
+    if (r == null) {
+        Loading()
+        return
+    }
+    if (r.isFailure) {
+        ErrorBox(r.exceptionOrNull())
+        return
+    }
+    val d = r.getOrThrow()
+    Box(Modifier.fillMaxSize()) {
+        AndroidView(
+            factory = { c -> ImageView(c).apply { scaleType = ImageView.ScaleType.FIT_CENTER } },
+            update = { iv ->
+                if (iv.drawable !== d) {
+                    iv.setImageDrawable(d)
+                    if (Build.VERSION.SDK_INT >= 28 && d is AnimatedImageDrawable) d.start()
                 }
-            )
-            Box(
-                Modifier.fillMaxSize()
-                    .pointerInput(Unit) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            scale = (scale * zoom).coerceIn(1f, 8f)
-                            offset = if (scale == 1f) Offset.Zero else offset + pan
+            },
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                translationX = offset.x
+                translationY = offset.y
+            }
+        )
+        Box(
+            Modifier.fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        scale = (scale * zoom).coerceIn(1f, 8f)
+                        offset = if (scale == 1f) Offset.Zero else offset + pan
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures(onDoubleTap = {
+                        if (scale > 1f) {
+                            scale = 1f
+                            offset = Offset.Zero
+                        } else {
+                            scale = 2.5f
                         }
-                    }
-                    .pointerInput(Unit) {
-                        detectTapGestures(onDoubleTap = {
-                            if (scale > 1f) { scale = 1f; offset = Offset.Zero } else scale = 2.5f
-                        })
-                    }
-            )
-        }
+                    })
+                }
+        )
     }
 }
 
 /* ======================= PDF ======================= */
 
-private val pdfThread = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+private val pdfExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+private val pdfThread: ExecutorCoroutineDispatcher = pdfExecutor.asCoroutineDispatcher()
 
 private class PdfDoc(val pfd: ParcelFileDescriptor, val renderer: PdfRenderer) {
     @Volatile var closed = false
-    val count = renderer.pageCount
-    fun close() { if (!closed) { closed = true; runCatching { renderer.close() }; runCatching { pfd.close() } } }
+    val count: Int = renderer.pageCount
+    fun close() {
+        if (closed) return
+        closed = true
+        try { renderer.close() } catch (_: Throwable) {}
+        try { pfd.close() } catch (_: Throwable) {}
+    }
 }
 
 private object PdfCache {
     val cache = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 1024 / 6).toInt()) {
-        override fun sizeOf(key: String, value: Bitmap) = value.byteCount / 1024
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
     }
 }
 
@@ -165,19 +189,27 @@ fun PdfViewer(source: DocSource) {
     val res by produceState<Result<PdfDoc>?>(null, source.key) {
         val r = withContext(pdfThread) {
             runCatching {
-                val pfd = ctx.contentResolver.openFileDescriptor(source.uri, "r") ?: error("تعذّر فتح الملف")
+                val pfd = ctx.contentResolver.openFileDescriptor(source.uri, "r") ?: throw IllegalStateException("تعذّر فتح الملف")
                 PdfDoc(pfd, PdfRenderer(pfd))
             }
         }
         value = r
-        awaitDispose { r.getOrNull()?.let { doc -> pdfThread.executor.execute { doc.close() } } }
+        awaitDispose {
+            val doc = r.getOrNull()
+            if (doc != null) pdfExecutor.execute { doc.close() }
+        }
     }
     val r = res
-    when {
-        r == null -> Loading("جارٍ فتح PDF…")
-        r.isFailure -> ErrorBox(r.exceptionOrNull()?.let { if (it is SecurityException) IllegalStateException("الملف محمي بكلمة سر") else it })
-        else -> PdfPages(r.getOrThrow(), source.key)
+    if (r == null) {
+        Loading("جارٍ فتح PDF…")
+        return
     }
+    if (r.isFailure) {
+        val e = r.exceptionOrNull()
+        ErrorBox(if (e is SecurityException) IllegalStateException("الملف محمي بكلمة سر") else e)
+        return
+    }
+    PdfPages(r.getOrThrow(), source.key)
 }
 
 @Composable
@@ -189,13 +221,13 @@ private fun PdfPages(doc: PdfDoc, key: String) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         BoxWithConstraints(
             Modifier.fillMaxSize().pointerInput(Unit) {
-                // تكبير بإصبعين — بيتعامل قبل التمرير عشان مايحصلش تعارض
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     do {
                         val e = awaitPointerEvent(PointerEventPass.Initial)
                         if (e.changes.size >= 2) {
-                            val z = e.calculateZoom(); val p = e.calculatePan()
+                            val z = e.calculateZoom()
+                            val p = e.calculatePan()
                             scale = (scale * z).coerceIn(1f, 5f)
                             val maxX = size.width * (scale - 1f) / 2f
                             offsetX = (offsetX + p.x).coerceIn(-maxX, maxX)
@@ -205,21 +237,43 @@ private fun PdfPages(doc: PdfDoc, key: String) {
                 }
             }
         ) {
-            val widthPx = with(LocalDensity.current) { maxWidth.roundToPx() }.coerceAtMost(1600)
+            val widthPx = with(LocalDensity.current) { maxWidth.roundToPx() }.coerceIn(200, 1600)
             LazyColumn(
                 state = list,
-                modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale; translationX = offsetX },
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offsetX
+                },
                 contentPadding = PaddingValues(vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(doc.count) { i -> PdfPage(doc, i, widthPx, key) }
             }
             Text(
-                "صفحة $page من ${doc.count}", style = Ty.segment, color = com.miftah.files.ui.Lux.Cream,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(10.dp).glass(RoundedCornerShape(50), strong = true)
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                "صفحة $page من ${doc.count}", style = Ty.segment, color = Lux.Cream,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(10.dp)
+                    .glass(RoundedCornerShape(50), strong = true).padding(horizontal = 14.dp, vertical = 6.dp)
             )
         }
+    }
+}
+
+private fun renderPage(doc: PdfDoc, index: Int, widthPx: Int): Bitmap? {
+    if (doc.closed) return null
+    return try {
+        val p = doc.renderer.openPage(index)
+        try {
+            val h = (widthPx.toFloat() * p.height / p.width).toInt().coerceAtLeast(1)
+            val bm = Bitmap.createBitmap(widthPx, h, Bitmap.Config.ARGB_8888)
+            bm.eraseColor(android.graphics.Color.WHITE)
+            p.render(bm, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            bm
+        } finally {
+            p.close()
+        }
+    } catch (_: Throwable) {
+        null
     }
 }
 
@@ -228,34 +282,24 @@ private fun PdfPage(doc: PdfDoc, index: Int, widthPx: Int, key: String) {
     val cacheKey = "$key#$index@$widthPx"
     val bmp by produceState<Bitmap?>(PdfCache.cache.get(cacheKey), cacheKey) {
         if (value == null) {
-            val b = withContext(pdfThread) {
-                if (doc.closed) null else runCatching {
-                    val p = doc.renderer.openPage(index)
-                    try {
-                        val h = (widthPx.toFloat() * p.height / p.width).toInt().coerceAtLeast(1)
-                        val bm = Bitmap.createBitmap(widthPx, h, Bitmap.Config.ARGB_8888)
-                        bm.eraseColor(android.graphics.Color.WHITE)
-                        p.render(bm, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        bm
-                    } finally { p.close() }
-                }.getOrNull()
+            val b = withContext(pdfThread) { renderPage(doc, index, widthPx) }
+            if (b != null) {
+                PdfCache.cache.put(cacheKey, b)
+                value = b
             }
-            if (b != null) { PdfCache.cache.put(cacheKey, b); value = b }
         }
     }
     val b = bmp
     val img = remember(b) { b?.asImageBitmap() }
-    Box(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp)
-            .aspectRatio(if (b != null) b.width.toFloat() / b.height else 0.707f)
-            .background(Color.White)
-    ) {
-        if (img != null) Image(img, "صفحة ${index + 1}", Modifier.fillMaxSize())
+    val ratio = if (b != null) b.width.toFloat() / b.height else 0.707f
+    Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).aspectRatio(ratio).background(Color.White)) {
+        if (img != null) Image(bitmap = img, contentDescription = "صفحة ${index + 1}", modifier = Modifier.fillMaxSize())
     }
 }
 
 /* ======================= الفيديو والصوت ======================= */
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 fun MediaViewer(source: DocSource, audio: Boolean) {
     val ctx = LocalContext.current
@@ -276,8 +320,8 @@ fun MediaViewer(source: DocSource, audio: Boolean) {
             }
         }
         AndroidView(
-            factory = {
-                PlayerView(it).apply {
+            factory = { c ->
+                PlayerView(c).apply {
                     this.player = player
                     setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                     setBackgroundColor(android.graphics.Color.TRANSPARENT)
@@ -299,22 +343,29 @@ fun WebDoc(source: DocSource, svg: Boolean) {
     val ctx = LocalContext.current
     val html by produceState<String?>(null, source.key) {
         value = withContext(Dispatchers.IO) {
-            runCatching {
+            try {
                 val b = ctx.readHead(source, 12 * 1024 * 1024)
                 if (svg) {
                     val b64 = Base64.encodeToString(b, Base64.NO_WRAP)
                     "<html><head><meta name='viewport' content='width=device-width, initial-scale=1'></head>" +
                         "<body style='margin:0;background:#0B0B0D;display:flex;align-items:center;justify-content:center;min-height:100vh'>" +
-                        "<img style='max-width:100%;height:auto' src='data:image/svg+xml;base64,$b64'/></body></html>"
-                } else TextCodec.decodeAuto(b)
-            }.getOrElse { "<p dir='rtl'>تعذّر تحميل الملف</p>" }
+                        "<img style='max-width:100%;height:auto' src='data:image/svg+xml;base64," + b64 + "'/></body></html>"
+                } else {
+                    TextCodec.decodeAuto(b)
+                }
+            } catch (_: Throwable) {
+                "<p dir='rtl'>تعذّر تحميل الملف</p>"
+            }
         }
     }
     val h = html
-    if (h == null) { Loading(); return }
+    if (h == null) {
+        Loading()
+        return
+    }
     AndroidView(
-        factory = {
-            WebView(it).apply {
+        factory = { c ->
+            WebView(c).apply {
                 settings.javaScriptEnabled = false
                 settings.allowFileAccess = false
                 settings.builtInZoomControls = true
@@ -326,9 +377,12 @@ fun WebDoc(source: DocSource, svg: Boolean) {
             }
         },
         update = { w ->
-            if (w.tag !== h) { w.tag = h; w.loadDataWithBaseURL(null, h, "text/html", "UTF-8", null) }
+            if (w.tag != h) {
+                w.tag = h
+                w.loadDataWithBaseURL(null, h, "text/html", "UTF-8", null)
+            }
         },
-        onRelease = { it.destroy() },
+        onRelease = { w -> w.destroy() },
         modifier = Modifier.fillMaxSize()
     )
 }

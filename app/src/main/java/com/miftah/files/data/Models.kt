@@ -3,21 +3,10 @@ package com.miftah.files.data
 import androidx.compose.runtime.Immutable
 
 enum class Category(val label: String) {
-    IMAGE("الصور"),
-    VIDEO("الفيديو"),
-    AUDIO("الصوتيات"),
-    PDF("ملفات PDF"),
-    DOCUMENT("المستندات"),
-    SHEET("الجداول"),
-    SLIDES("العروض التقديمية"),
-    EBOOK("الكتب الإلكترونية"),
-    TEXT("النصوص"),
-    CODE("الأكواد والبرمجة"),
-    WEB("صفحات الويب"),
-    ARCHIVE("الملفات المضغوطة"),
-    APK("التطبيقات"),
-    FONT("الخطوط"),
-    OTHER("أخرى")
+    IMAGE("الصور"), VIDEO("الفيديو"), AUDIO("الصوتيات"), PDF("ملفات PDF"), DOCUMENT("المستندات"),
+    SHEET("الجداول"), SLIDES("العروض التقديمية"), EBOOK("الكتب الإلكترونية"), TEXT("النصوص"),
+    CODE("الأكواد والبرمجة"), WEB("صفحات الويب"), ARCHIVE("الملفات المضغوطة"), APK("التطبيقات"),
+    FONT("الخطوط"), OTHER("أخرى")
 }
 
 enum class GroupMode(val label: String) {

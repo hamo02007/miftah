@@ -24,7 +24,8 @@ object TextCodec {
         if (n >= 2 && b[0] == 0xFF.toByte() && b[1] == 0xFE.toByte()) return "UTF-16LE"
         if (n >= 2 && b[0] == 0xFE.toByte() && b[1] == 0xFF.toByte()) return "UTF-16BE"
         val sample = min(n, 8192)
-        var zEven = 0; var zOdd = 0
+        var zEven = 0
+        var zOdd = 0
         for (i in 0 until sample) if (b[i].toInt() == 0) { if (i % 2 == 0) zEven++ else zOdd++ }
         if (sample >= 4) {
             if (zOdd > sample / 5 && zEven < sample / 50) return "UTF-16LE"

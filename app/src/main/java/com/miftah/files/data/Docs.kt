@@ -18,8 +18,8 @@ class DocSource(val uri: Uri, val name: String, val size: Long, val mime: String
     val key: String get() = path ?: uri.toString()
 
     companion object {
-        fun of(item: FileItem) = DocSource(Uri.fromFile(File(item.path)), item.name, item.size, null, item.path)
-        fun of(file: File) = DocSource(Uri.fromFile(file), file.name, file.length(), null, file.absolutePath)
+        fun of(item: FileItem): DocSource = DocSource(Uri.fromFile(File(item.path)), item.name, item.size, null, item.path)
+        fun of(file: File): DocSource = DocSource(Uri.fromFile(file), file.name, file.length(), null, file.absolutePath)
 
         fun of(ctx: Context, uri: Uri, mime: String?): DocSource {
             if (uri.scheme == "file") {
@@ -39,8 +39,8 @@ class DocSource(val uri: Uri, val name: String, val size: Long, val mime: String
                 }
             } catch (_: Throwable) {
             }
-            val type = mime?.takeIf { it != "*/*" } ?: try { ctx.contentResolver.getType(uri) } catch (_: Throwable) { null }
-            var n = name ?: uri.lastPathSegment?.substringAfterLast('/') ?: "ملف"
+            val type: String? = mime?.takeIf { it != "*/*" } ?: try { ctx.contentResolver.getType(uri) } catch (_: Throwable) { null }
+            var n: String = name ?: uri.lastPathSegment?.substringAfterLast('/') ?: "ملف"
             if (extOf(n).isEmpty() && type != null) {
                 MimeTypeMap.getSingleton().getExtensionFromMimeType(type)?.let { n = "$n.$it" }
             }
@@ -52,6 +52,12 @@ class DocSource(val uri: Uri, val name: String, val size: Long, val mime: String
 fun extOf(name: String): String {
     val i = name.lastIndexOf('.')
     return if (i > 0 && i < name.length - 1 && name.length - i <= 12) name.substring(i + 1).lowercase() else ""
+}
+
+/** الاسم من غير الامتداد */
+fun baseOf(name: String): String {
+    val e = extOf(name)
+    return if (e.isEmpty()) name else name.substring(0, name.length - e.length - 1)
 }
 
 fun Context.openStream(s: DocSource): InputStream =

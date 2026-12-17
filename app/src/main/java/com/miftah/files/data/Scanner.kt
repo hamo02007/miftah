@@ -28,7 +28,25 @@ object Scanner {
             }
         } catch (_: Throwable) {
         }
-        return out.map(::File).filter { it.canRead() }
+        return out.map { File(it) }.filter { it.canRead() }
+    }
+
+    /** عنصر واحد من ملف حقيقي (بيستخدم بعد النسخ/النقل/التسمية) */
+    fun itemOf(f: File, created: Long = 0L): FileItem? = try {
+        val a = Files.readAttributes(f.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        if (!a.isRegularFile) {
+            null
+        } else {
+            val ext = extOf(f.name)
+            val mod = a.lastModifiedTime().toMillis()
+            FileItem(
+                f.path, f.name, ext, a.size(), mod,
+                if (created > 0) created else System.currentTimeMillis(),
+                f.parentFile?.absolutePath ?: "", FileTypes.categoryOf(ext)
+            )
+        }
+    } catch (_: Throwable) {
+        null
     }
 
     /** تاريخ الإضافة الحقيقي من فهرس النظام (لو متاح) */
@@ -38,7 +56,8 @@ object Scanner {
             @Suppress("DEPRECATION")
             val proj = arrayOf(MediaStore.MediaColumns.DATA, MediaStore.MediaColumns.DATE_ADDED)
             ctx.contentResolver.query(MediaStore.Files.getContentUri("external"), proj, null, null, null)?.use { c ->
-                val di = c.getColumnIndex(proj[0]); val ai = c.getColumnIndex(proj[1])
+                val di = c.getColumnIndex(proj[0])
+                val ai = c.getColumnIndex(proj[1])
                 if (di >= 0 && ai >= 0) while (c.moveToNext()) {
                     val p = c.getString(di) ?: continue
                     val a = c.getLong(ai)
@@ -64,11 +83,11 @@ object Scanner {
             val dir = stack.removeLast()
             val dirPath = dir.absolutePath
             if (dirPath in skip || !seen.add(dirPath)) continue
-            val names = try { dir.list() } catch (_: Throwable) { null } ?: continue
+            val names: Array<String> = try { dir.list() } catch (_: Throwable) { null } ?: continue
             for (n in names) {
                 if (!showHidden && n.startsWith('.')) continue
                 val f = File(dir, n)
-                val a = try {
+                val a: BasicFileAttributes = try {
                     Files.readAttributes(f.toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
                 } catch (_: Throwable) { null } ?: continue
                 if (a.isDirectory) { stack.addLast(f); continue }
@@ -106,7 +125,9 @@ object IndexCache {
                 for (it in list) {
                     o.writeInt(parents[it.parent]!!)
                     o.writeUTF(it.name)
-                    o.writeLong(it.size); o.writeLong(it.modified); o.writeLong(it.created)
+                    o.writeLong(it.size)
+                    o.writeLong(it.modified)
+                    o.writeLong(it.created)
                 }
             }
             tmp.renameTo(f)
@@ -127,12 +148,16 @@ object IndexCache {
                 repeat(n) {
                     val p = parents[i.readInt()]
                     val name = i.readUTF()
-                    val size = i.readLong(); val mod = i.readLong(); val cr = i.readLong()
+                    val size = i.readLong()
+                    val mod = i.readLong()
+                    val cr = i.readLong()
                     val ext = extOf(name)
                     out.add(FileItem("$p/$name", name, ext, size, mod, cr, p, FileTypes.categoryOf(ext)))
                 }
                 out
             }
-        } catch (_: Throwable) { null }
+        } catch (_: Throwable) {
+            null
+        }
     }
 }

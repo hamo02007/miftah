@@ -15,8 +15,10 @@ class ArcList(val entries: List<ArcEntry>, val charset: String, val truncated: B
 object Archives {
     private const val MAX = 20000
 
+    /** ترتيب تجربة ترميز الأسماء — عشان الأسماء العربية جوه ZIP القديمة تظهر صح */
     private val zipCharsets: List<String> by lazy {
-        listOf("UTF-8", "x-IBM720", "IBM720", "IBM864", "windows-1256", "IBM437", "ISO-8859-1").filter { runCatching { Charset.isSupported(it) }.getOrDefault(false) }
+        listOf("UTF-8", "x-IBM720", "IBM720", "IBM864", "windows-1256", "IBM437", "ISO-8859-1")
+            .filter { runCatching { Charset.isSupported(it) }.getOrDefault(false) }
     }
 
     fun listZip(ctx: Context, s: DocSource): ArcList {
@@ -34,7 +36,7 @@ object Archives {
                 }
                 return ArcList(out, cs, trunc)
             } catch (e: IllegalArgumentException) {
-                last = e // اسم بترميز مختلف — جرّب الترميز اللي بعده
+                last = e
             }
         }
         throw last ?: IllegalStateException("أرشيف غير صالح")
@@ -45,10 +47,13 @@ object Archives {
         ZipInputStream(ctx.openStream(s).buffered(), Charset.forName(charset)).use { z ->
             while (true) {
                 val e = z.nextEntry ?: break
-                if (e.name == name) { out.outputStream().use { z.copyTo(it, 128 * 1024) }; return out }
+                if (e.name == name) {
+                    out.outputStream().use { z.copyTo(it, 128 * 1024) }
+                    return out
+                }
             }
         }
-        error("العنصر غير موجود")
+        throw IllegalStateException("العنصر غير موجود")
     }
 
     private fun outFile(ctx: Context, name: String): File {
@@ -61,27 +66,36 @@ object Archives {
         return if (gz) GZIPInputStream(raw, 1 shl 16) else raw
     }
 
-    /** قارئ TAR بسيط (ustar + أسماء GNU الطويلة) */
-    private fun walkTar(input: InputStream, onEntry: (name: String, size: Long, dir: Boolean, data: InputStream) -> Boolean) {
+    private fun headerStr(h: ByteArray, o: Int, l: Int): String {
+        var e = o
+        while (e < o + l && h[e].toInt() != 0) e++
+        return String(h, o, e - o, Charsets.UTF_8)
+    }
+
+    private fun walkTar(input: InputStream, onEntry: (String, Long, Boolean, InputStream) -> Boolean) {
         val din = DataInputStream(input)
         val h = ByteArray(512)
         var longName: String? = null
         while (true) {
             try { din.readFully(h) } catch (_: EOFException) { break }
             if (h.all { it.toInt() == 0 }) break
-            fun str(o: Int, l: Int): String { var e = o; while (e < o + l && h[e].toInt() != 0) e++; return String(h, o, e - o, Charsets.UTF_8) }
-            val size = str(124, 12).trim().ifEmpty { "0" }.toLongOrNull(8) ?: 0L
+            val size = headerStr(h, 124, 12).trim().ifEmpty { "0" }.toLongOrNull(8) ?: 0L
             val type = h[156].toInt().toChar()
-            var name = str(0, 100)
-            if (str(257, 5) == "ustar") { val pre = str(345, 155); if (pre.isNotEmpty()) name = "$pre/$name" }
+            var name = headerStr(h, 0, 100)
+            if (headerStr(h, 257, 5) == "ustar") {
+                val pre = headerStr(h, 345, 155)
+                if (pre.isNotEmpty()) name = "$pre/$name"
+            }
             val padded = (size + 511) / 512 * 512
             if (type == 'L') {
-                val b = ByteArray(size.toInt()); din.readFully(b)
+                val b = ByteArray(size.toInt())
+                din.readFully(b)
                 longName = String(b, Charsets.UTF_8).trimEnd('\u0000')
                 skipFully(din, padded - size)
                 continue
             }
-            longName?.let { name = it; longName = null }
+            val ln = longName
+            if (ln != null) { name = ln; longName = null }
             val limited = Limited(din, size)
             val stop = onEntry(name, size, type == '5' || name.endsWith("/"), limited)
             if (stop) return
@@ -93,12 +107,23 @@ object Archives {
         var left = n
         while (left > 0) {
             val k = i.skip(left)
-            if (k <= 0) { if (i.read() < 0) return; left-- } else left -= k
+            if (k <= 0) {
+                if (i.read() < 0) return
+                left--
+            } else {
+                left -= k
+            }
         }
     }
 
     private class Limited(val src: InputStream, var remaining: Long) : InputStream() {
-        override fun read(): Int { if (remaining <= 0) return -1; val r = src.read(); if (r >= 0) remaining--; return r }
+        override fun read(): Int {
+            if (remaining <= 0) return -1
+            val r = src.read()
+            if (r >= 0) remaining--
+            return r
+        }
+
         override fun read(b: ByteArray, off: Int, len: Int): Int {
             if (remaining <= 0) return -1
             val r = src.read(b, off, minOf(len.toLong(), remaining).toInt())
@@ -124,10 +149,16 @@ object Archives {
         var found = false
         tarStream(ctx, s, gz).use { input ->
             walkTar(input) { name, _, _, data ->
-                if (name == entry) { out.outputStream().use { data.copyTo(it, 128 * 1024) }; found = true; true } else false
+                if (name == entry) {
+                    out.outputStream().use { data.copyTo(it, 128 * 1024) }
+                    found = true
+                    true
+                } else {
+                    false
+                }
             }
         }
-        if (!found) error("العنصر غير موجود")
+        if (!found) throw IllegalStateException("العنصر غير موجود")
         return out
     }
 

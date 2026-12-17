@@ -27,7 +27,7 @@ object FileTypes {
         "css", "scss", "sass", "less", "php", "rb", "go", "rs", "swift", "dart", "lua", "sh", "bash", "zsh", "bat", "cmd", "ps1",
         "gradle", "json", "jsonc", "json5", "geojson", "ipynb", "xml", "yaml", "yml", "toml", "sql", "pl", "r", "m", "mm", "vb", "asm", "s", "hs",
         "scala", "clj", "ex", "exs", "erl", "elm", "vue", "svelte", "gitignore", "env", "dockerfile", "makefile", "cmake", "pro",
-        "smali", "proto", "graphql", "gql", "ino", "v", "sv", "vhdl", "f90", "jl", "nim", "zig", "kts", "plist", "manifest", "rc", "reg", "inf"
+        "smali", "proto", "graphql", "gql", "ino", "v", "sv", "vhdl", "f90", "jl", "nim", "zig", "plist", "manifest", "rc", "reg", "inf"
     )
     private val web = setOf("html", "htm", "xhtml", "mht", "mhtml", "url", "webloc")
     private val archive = setOf("zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "lz", "lzma", "zst", "cab", "iso", "jar", "aar", "obb", "xapk", "apks")
