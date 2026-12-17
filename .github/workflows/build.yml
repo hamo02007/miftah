@@ -40,18 +40,18 @@ jobs:
       - name: Rename APK
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/release/*.apk out/Miftah-v1.1.apk
+          cp app/build/outputs/apk/release/*.apk out/Miftah-v1.2.apk
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: Miftah-APK
-          path: out/Miftah-v1.1.apk
+          path: out/Miftah-v1.2.apk
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1-build${{ github.run_number }}
-          name: مِفتاح v1.1 (بناء ${{ github.run_number }})
-          body: نسخة مبنية تلقائيًا من GitHub Actions.
-          files: out/Miftah-v1.1.apk
+          tag_name: v1.2-build${{ github.run_number }}
+          name: مِفتاح v1.2 (بناء ${{ github.run_number }})
+          body: نسخة مبنية تلقائيًا من GitHub Actions — فيها إدارة الملفات (نسخ، نقل، حذف، إعادة تسمية، مشاركة، تحويل).
+          files: out/Miftah-v1.2.apk
